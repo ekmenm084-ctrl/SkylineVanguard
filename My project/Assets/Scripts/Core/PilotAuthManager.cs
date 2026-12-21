@@ -18,15 +18,23 @@ public class PilotAuthManager : MonoBehaviour
     public static PilotAuthManager Instance { get; private set; }
 
     /// <summary>
-    /// Aktif cihaz/oyun oturumunda kimliği doğrulanmış bir profil açık mı?
+    /// Aktif cihaz/oyun oturumunda kimliği doğrulanmış bir profil veya misafir oturumu açık mı?
     /// Cihazda kayıtlı aktif oturum varsa açılışta otomatik true olur; Çıkış Yap (Logout) denirse false olur.
     /// </summary>
     public static bool IsAuthenticatedInSession { get; private set; } = false;
+
+    /// <summary>
+    /// Aktif oturum Misafir (Guest) modunda mı çalışıyor?
+    /// Misafir oturumunda ilerleme cihazda yerel olarak saklanır; kullanıcı dilediğinde profilden kayıt olup giriş yapabilir.
+    /// </summary>
+    public static bool IsGuestSession { get; private set; } = false;
 
     private const string PREF_LAST_AUTH_USER = "AirBattle_LastAuthUser";
     private const string PREF_EXPLICIT_LOGOUT = "AirBattle_ExplicitLogout";
     private const string PREF_BOUND_DEVICE_HASH = "AirBattle_BoundDeviceHash";
     private const string PREF_REMEMBERED_PROFILES = "AirBattle_DeviceRememberedProfiles";
+    private const string PREF_IS_GUEST_SESSION = "AirBattle_IsGuestSession";
+    private const string PREF_GUEST_PROFILE_NAME = "AirBattle_GuestProfileName";
 
     public static string LastLoggedInUsername
     {
@@ -131,8 +139,63 @@ public class PilotAuthManager : MonoBehaviour
     {
         PlayerPrefs.SetString(PREF_BOUND_DEVICE_HASH, GetCurrentDeviceFingerprint());
         PlayerPrefs.SetInt(PREF_EXPLICIT_LOGOUT, 0);
+        PlayerPrefs.SetInt(PREF_IS_GUEST_SESSION, 0);
         RememberProfileOnDevice(cleanUser);
         PlayerPrefs.Save();
+    }
+
+    public static string GetOrCreateGuestProfileName()
+    {
+        string existing = PlayerPrefs.GetString(PREF_GUEST_PROFILE_NAME, "");
+        if (!string.IsNullOrEmpty(existing))
+        {
+            string cleanExisting = ProfileManager.CleanProfileName(existing);
+            if (cleanExisting.Length >= 3)
+                return cleanExisting;
+        }
+
+        string generated = "Misafir_" + UnityEngine.Random.Range(100, 999);
+        PlayerPrefs.SetString(PREF_GUEST_PROFILE_NAME, generated);
+        PlayerPrefs.Save();
+        return generated;
+    }
+
+    /// <summary>
+    /// Kullanıcıyı kayıt/şifre olmadan yerel Misafir (Guest) oturumuyla oyuna alır.
+    /// İlerleme cihazda yerel olarak saklanır; kullanıcı istediği zaman profilden kayıt olup giriş yapabilir.
+    /// </summary>
+    public void LoginAsGuest(Action<bool, string> onComplete = null)
+    {
+        // Önceki kayıtlı oturumdan bekleyen bulut kaydı varsa gönder
+        if (_cloudSyncPending && !IsGuestSession)
+        {
+            _cloudSyncPending = false;
+            PushCloudProfileNow();
+        }
+
+        string guestName = GetOrCreateGuestProfileName();
+
+        IsGuestSession = true;
+        IsAuthenticatedInSession = true;
+        _startupDailyRewardChecked = true;
+        PlayerPrefs.SetInt(PREF_IS_GUEST_SESSION, 1);
+        PlayerPrefs.SetInt(PREF_EXPLICIT_LOGOUT, 0);
+        PlayerPrefs.SetString(PREF_BOUND_DEVICE_HASH, GetCurrentDeviceFingerprint());
+        PlayerPrefs.Save();
+
+        if (!string.Equals(ProfileManager.ActiveProfile, guestName, StringComparison.OrdinalIgnoreCase))
+        {
+            ProfileManager.SwitchProfile(guestName);
+        }
+        else
+        {
+            ProfileManager.ReloadActiveProfileManagersAndUI();
+        }
+
+        PlayerProfileUI.Instance?.RefreshBadgeVisuals();
+        try { DailyLoginStreakUI.EnsureUI()?.CheckAndShowAutoPopupOnLogin(); } catch { }
+
+        onComplete?.Invoke(true, $"Misafir oturumu açıldı: {guestName}");
     }
 
     public static List<string> GetRememberedDeviceProfiles()
@@ -189,7 +252,35 @@ public class PilotAuthManager : MonoBehaviour
         if (PlayerPrefs.GetInt(PREF_EXPLICIT_LOGOUT, 0) == 1)
         {
             IsAuthenticatedInSession = false;
+            IsGuestSession = false;
             return false;
+        }
+
+        // Kullanıcı son olarak Misafir (Guest) modunda oynadıysa doğrudan misafir oturumundan devam et
+        if (PlayerPrefs.GetInt(PREF_IS_GUEST_SESSION, 0) == 1)
+        {
+            string guestName = GetOrCreateGuestProfileName();
+            bool wasAlreadyGuest = IsAuthenticatedInSession && IsGuestSession &&
+                                   string.Equals(ProfileManager.ActiveProfile, guestName, StringComparison.OrdinalIgnoreCase);
+
+            IsGuestSession = true;
+            IsAuthenticatedInSession = true;
+
+            if (!string.Equals(ProfileManager.ActiveProfile, guestName, StringComparison.OrdinalIgnoreCase))
+                ProfileManager.SwitchProfile(guestName);
+            else if (!wasAlreadyGuest)
+                ProfileManager.ReloadActiveProfileManagersAndUI();
+
+            if (triggerUiAndPopup)
+            {
+                PlayerProfileUI.Instance?.RefreshBadgeVisuals();
+                if (!_startupDailyRewardChecked)
+                {
+                    _startupDailyRewardChecked = true;
+                    try { DailyLoginStreakUI.EnsureUI()?.CheckAndShowAutoPopupOnLogin(); } catch { }
+                }
+            }
+            return true;
         }
 
         string savedUser = LastLoggedInUsername;
@@ -233,6 +324,7 @@ public class PilotAuthManager : MonoBehaviour
         bool wasAlreadyRestored = IsAuthenticatedInSession &&
                                   string.Equals(ProfileManager.ActiveProfile, cleanUser, StringComparison.OrdinalIgnoreCase);
 
+        IsGuestSession = false;
         IsAuthenticatedInSession = true;
         LastLoggedInUsername = cleanUser;
         BindSessionToCurrentDevice(cleanUser);
@@ -290,6 +382,7 @@ public class PilotAuthManager : MonoBehaviour
             catch { }
         }
 
+        IsGuestSession = false;
         IsAuthenticatedInSession = true;
         LastLoggedInUsername = cleanUser;
         BindSessionToCurrentDevice(cleanUser);
@@ -310,7 +403,7 @@ public class PilotAuthManager : MonoBehaviour
 
     public void Logout()
     {
-        if (_cloudSyncPending)
+        if (_cloudSyncPending && !IsGuestSession)
         {
             _cloudSyncPending = false;
             PushCloudProfileNow();
@@ -324,7 +417,9 @@ public class PilotAuthManager : MonoBehaviour
         catch { }
 
         IsAuthenticatedInSession = false;
+        IsGuestSession = false;
         _startupDailyRewardChecked = false;
+        PlayerPrefs.SetInt(PREF_IS_GUEST_SESSION, 0);
         PlayerPrefs.SetInt(PREF_EXPLICIT_LOGOUT, 1);
         PlayerPrefs.Save();
     }
@@ -499,6 +594,7 @@ public class PilotAuthManager : MonoBehaviour
 
     private void CompleteAuthenticatedLogin(string cleanUser, string cloudProfileJson, int cloudLevel, int cloudGold)
     {
+        IsGuestSession = false;
         IsAuthenticatedInSession = true;
         _startupDailyRewardChecked = true;
         LastLoggedInUsername = cleanUser;
@@ -605,7 +701,7 @@ public class PilotAuthManager : MonoBehaviour
     /// </summary>
     public static void NotifyLocalProfileDirty()
     {
-        if (!IsAuthenticatedInSession || Instance == null) return;
+        if (!IsAuthenticatedInSession || IsGuestSession || Instance == null) return;
         Instance._cloudSyncPending = true;
         Instance._nextCloudSyncUnscaledTime = Time.unscaledTime + 1.2f;
     }
@@ -639,7 +735,7 @@ public class PilotAuthManager : MonoBehaviour
 
     public void PushCloudProfileNow()
     {
-        if (!IsAuthenticatedInSession || string.IsNullOrEmpty(LastLoggedInUsername)) return;
+        if (!IsAuthenticatedInSession || IsGuestSession || string.IsNullOrEmpty(LastLoggedInUsername)) return;
         if (!gameObject.activeInHierarchy) return;
         StartCoroutine(PushCloudProfileCoroutine(LastLoggedInUsername));
     }

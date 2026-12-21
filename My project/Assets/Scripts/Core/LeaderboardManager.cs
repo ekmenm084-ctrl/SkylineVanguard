@@ -299,7 +299,7 @@ public class LeaderboardManager : MonoBehaviour
 
     private static string GetAuthenticatedLeaderboardName()
     {
-        if (PilotAuthManager.IsAuthenticatedInSession && !string.IsNullOrEmpty(PilotAuthManager.LastLoggedInUsername))
+        if (PilotAuthManager.IsAuthenticatedInSession && !PilotAuthManager.IsGuestSession && !string.IsNullOrEmpty(PilotAuthManager.LastLoggedInUsername))
             return ProfileManager.CleanProfileName(PilotAuthManager.LastLoggedInUsername);
         return PlayerCallsign;
     }
@@ -328,7 +328,7 @@ public class LeaderboardManager : MonoBehaviour
         string diffTag = GetDifficultyLabel(diff);
         string taggedExtra = baseTag.Contains(diffTag) ? baseTag : $"{baseTag}|{diffTag}";
 
-        if (IsSupabaseConfigured)
+        if (IsSupabaseConfigured && !PilotAuthManager.IsGuestSession)
         {
             StartCoroutine(UploadScoreToSupabaseRoutine(mode, diff, bestScore, bestTime, taggedExtra));
         }
@@ -339,7 +339,7 @@ public class LeaderboardManager : MonoBehaviour
     /// </summary>
     public void SyncAllLocalRecordsToSupabase()
     {
-        if (!IsSupabaseConfigured) return;
+        if (!IsSupabaseConfigured || PilotAuthManager.IsGuestSession) return;
 
         GameSettings.Difficulty[] diffs = { GameSettings.Difficulty.Kolay, GameSettings.Difficulty.Normal, GameSettings.Difficulty.Zor };
         BoardMode[] modes = { BoardMode.Campaign, BoardMode.Endless, BoardMode.TimeAttack, BoardMode.BulletHell, BoardMode.BossRush, BoardMode.Hardcore };

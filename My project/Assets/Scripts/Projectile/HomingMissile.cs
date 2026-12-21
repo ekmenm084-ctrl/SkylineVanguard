@@ -249,6 +249,7 @@ public class HomingMissile : MonoBehaviour
 
     private void Detonate()
     {
+        AudioManager.EnsureInstance()?.PlayMissileImpact();
         VFXManager.SpawnExplosion(transform.position, isBoss: false);
         CameraShake.ShakeExplosion();
         Destroy(gameObject);

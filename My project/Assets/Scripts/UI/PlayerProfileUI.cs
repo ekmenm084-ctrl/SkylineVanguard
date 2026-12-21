@@ -20,6 +20,7 @@ public class PlayerProfileUI : MonoBehaviour
     private TextMeshProUGUI _rankTitleTMP;
     private TextMeshProUGUI _levelBadgeTMP;
     private TextMeshProUGUI _expBarTMP;
+    private TextMeshProUGUI _switchHintTMP;
     private Image _expBarFill;
 
     // Tüm Menüler Altın Rozeti (Sağ Üst)
@@ -38,6 +39,7 @@ public class PlayerProfileUI : MonoBehaviour
     private TextMeshProUGUI _dossierStatsTMP;
     private TextMeshProUGUI _dossierRankTMP;
     private TextMeshProUGUI _dossierPerksTMP;
+    private TextMeshProUGUI _dossierSwitchBtnTMP;
 
     private static readonly CultureInfo TrCulture = CultureInfo.GetCultureInfo("tr-TR");
     private static Sprite _cachedJetHeaderSprite;
@@ -311,6 +313,7 @@ public class PlayerProfileUI : MonoBehaviour
         shTMP.alignment = TextAlignmentOptions.Center;
         shTMP.color = new Color(0.55f, 0.94f, 1f, 1f);
         shTMP.raycastTarget = false;
+        _switchHintTMP = shTMP;
 
         // EXP Bar Çerçevesi (Alt Satır - Geniş ve Yüksek Okunaklı Bar)
         GameObject barBgObj = new GameObject("ExpBarBg", typeof(RectTransform));
@@ -555,7 +558,15 @@ public class PlayerProfileUI : MonoBehaviour
         {
             Color c = PlayerProfileManager.GetRankColor(pm.level);
             string callsign = LeaderboardManager.PlayerCallsign;
-            _rankTitleTMP.text = $"<color=#00E5FF><b>[{callsign}]</b></color> • <color=#{ColorUtility.ToHtmlStringRGB(c)}><b>{pm.RankTitle.ToUpper()}</b></color>";
+            string nameHex = PilotAuthManager.IsGuestSession ? "FBBF24" : "00E5FF";
+            _rankTitleTMP.text = $"<color=#{nameHex}><b>[{callsign}]</b></color> • <color=#{ColorUtility.ToHtmlStringRGB(c)}><b>{pm.RankTitle.ToUpper()}</b></color>";
+        }
+
+        if (_switchHintTMP != null)
+        {
+            bool isGuest = PilotAuthManager.IsGuestSession;
+            _switchHintTMP.text = isGuest ? "GİRİŞ YAP" : "PROFİL";
+            _switchHintTMP.color = isGuest ? new Color(1f, 0.88f, 0.45f, 1f) : new Color(0.55f, 0.94f, 1f, 1f);
         }
 
         if (_expBarFill != null)
@@ -870,7 +881,7 @@ public class PlayerProfileUI : MonoBehaviour
         _dossierPerksTMP.raycastTarget = false;
 
         // 7. Alt Taktik Pahlı (Chamfered) Üçlü Buton Grubu (824px genişlik hizalı: 312 + 24 + 252 + 24 + 212)
-        CreateDossierChamferButton(
+        Button switchBtn = CreateDossierChamferButton(
             cardObj.transform,
             "SwitchProfileBtn",
             "PROFİL DEĞİŞTİR",
@@ -891,6 +902,7 @@ public class PlayerProfileUI : MonoBehaviour
                 });
             }
         );
+        _dossierSwitchBtnTMP = switchBtn.GetComponentInChildren<TextMeshProUGUI>();
 
         CreateDossierChamferButton(
             cardObj.transform,
@@ -1007,10 +1019,18 @@ public class PlayerProfileUI : MonoBehaviour
             float sat;
             Color.RGBToHSV(rankCol, out _, out sat, out _);
             string rankHex = sat < 0.25f ? "DEB053" : ColorUtility.ToHtmlStringRGB(rankCol);
+            bool isGuest = PilotAuthManager.IsGuestSession;
+            string callsignHex = isGuest ? "FBBF24" : "4FD1C5";
+            string guestSuffix = isGuest ? "   |   <color=#FBBF24>MİSAFİR (YEREL)</color>" : "";
 
             _dossierRankTMP.text =
-                $"<color=#F1F5F9>PİLOT:</color> <color=#4FD1C5>[{callsign}]</color>   <color=#94A3B8>|</color>   <color=#F1F5F9>RÜTBE:</color> <color=#{rankHex}>{pm.RankTitle}</color>\n" +
-                $"<size=72%><color=#8B9BB0>SEVİYE: {pm.level}   |   EXP: {pm.currentExp.ToString("N0", TrCulture)} / {pm.ExpForNextLevel.ToString("N0", TrCulture)}</color></size>";
+                $"<color=#F1F5F9>PİLOT:</color> <color=#{callsignHex}>[{callsign}]</color>   <color=#94A3B8>|</color>   <color=#F1F5F9>RÜTBE:</color> <color=#{rankHex}>{pm.RankTitle}</color>\n" +
+                $"<size=72%><color=#8B9BB0>SEVİYE: {pm.level}   |   EXP: {pm.currentExp.ToString("N0", TrCulture)} / {pm.ExpForNextLevel.ToString("N0", TrCulture)}</color>{guestSuffix}</size>";
+        }
+
+        if (_dossierSwitchBtnTMP != null)
+        {
+            _dossierSwitchBtnTMP.text = PilotAuthManager.IsGuestSession ? "GİRİŞ YAP / KAYIT OL" : "PROFİL DEĞİŞTİR";
         }
 
         if (_dossierStatsTMP != null)

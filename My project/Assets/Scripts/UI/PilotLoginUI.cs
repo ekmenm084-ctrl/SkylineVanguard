@@ -46,6 +46,7 @@ public class PilotLoginUI : MonoBehaviour
     private TextMeshProUGUI _validationTMP;
     private Button _submitButton;
     private TextMeshProUGUI _submitBtnTMP;
+    private Button _guestButton;
     private Button _cancelButton;
     private Button _logoutButton;
 
@@ -186,16 +187,21 @@ public class PilotLoginUI : MonoBehaviour
 
         if (_subHeaderTMP != null)
         {
-            _subHeaderTMP.text = _isProfileSwitchMode
-                ? $"AKTİF PROFİL: [{ProfileManager.ActiveProfile}]  •  PROFİL DEĞİŞTİR"
-                : "PİLOT KİMLİK DOĞRULAMA SİSTEMİ";
+            if (_isProfileSwitchMode && PilotAuthManager.IsGuestSession)
+                _subHeaderTMP.text = "MİSAFİR MODU  •  HESAP OLUŞTUR VEYA GİRİŞ YAP";
+            else if (_isProfileSwitchMode)
+                _subHeaderTMP.text = $"AKTİF PROFİL: [{ProfileManager.ActiveProfile}]  •  PROFİL DEĞİŞTİR";
+            else
+                _subHeaderTMP.text = "PİLOT KİMLİK DOĞRULAMA SİSTEMİ";
         }
 
         // Zorunlu açılış girişinde Kapat ve Çıkış butonları gizlenir
         if (_cancelButton != null)
             _cancelButton.gameObject.SetActive(!_isMandatory);
         if (_logoutButton != null)
-            _logoutButton.gameObject.SetActive(!_isMandatory && PilotAuthManager.IsAuthenticatedInSession);
+            _logoutButton.gameObject.SetActive(!_isMandatory && PilotAuthManager.IsAuthenticatedInSession && !PilotAuthManager.IsGuestSession);
+        if (_guestButton != null)
+            _guestButton.gameObject.SetActive(_isMandatory || !PilotAuthManager.IsGuestSession);
 
         RebuildQuickSwitchButtons();
 
@@ -323,11 +329,16 @@ public class PilotLoginUI : MonoBehaviour
 
         // Kart yüksekliği ve aksiyon buton metni
         float extraQuickH = _hasQuickProfilesVisible ? 76f : 0f;
+        bool guestVisible = _guestButton != null && _guestButton.gameObject.activeSelf;
+        bool bottomRowVisible = (_cancelButton != null && _cancelButton.gameObject.activeSelf) ||
+                                (_logoutButton != null && _logoutButton.gameObject.activeSelf);
+        float extraGuestH = guestVisible ? 58f : 0f;
+        float bottomAdjust = bottomRowVisible ? 0f : -46f;
         if (_cardRt != null)
-            _cardRt.sizeDelta = new Vector2(620f, (_isRegisterMode ? 650f : 560f) + extraQuickH);
+            _cardRt.sizeDelta = new Vector2(620f, (_isRegisterMode ? 650f : 560f) + extraQuickH + extraGuestH + bottomAdjust);
 
         if (_submitBtnTMP != null)
-            _submitBtnTMP.text = _isRegisterMode ? "<b>HESAP OLUŞTUR VE GİRİŞ YAP</b>" : (_isProfileSwitchMode ? "<b>PROFİLE GEÇİŞ YAP</b>" : "<b>GİRİŞ YAP</b>");
+            _submitBtnTMP.text = _isRegisterMode ? "<b>HESAP OLUŞTUR VE GİRİŞ YAP</b>" : (_isProfileSwitchMode && !PilotAuthManager.IsGuestSession ? "<b>PROFİLE GEÇİŞ YAP</b>" : "<b>GİRİŞ YAP</b>");
 
         if (_submitButton != null)
         {
@@ -387,7 +398,14 @@ public class PilotLoginUI : MonoBehaviour
             if (sRt != null) sRt.anchoredPosition = new Vector2(0f, yVal - 44f);
         }
 
-        float bottomRowY = yVal - 118f;
+        bool guestVisible = _guestButton != null && _guestButton.gameObject.activeSelf;
+        if (_guestButton != null)
+        {
+            RectTransform gRt = _guestButton.GetComponent<RectTransform>();
+            if (gRt != null) gRt.anchoredPosition = new Vector2(0f, yVal - 114f);
+        }
+
+        float bottomRowY = guestVisible ? (yVal - 172f) : (yVal - 118f);
         if (_cancelButton != null)
         {
             RectTransform cRt = _cancelButton.GetComponent<RectTransform>();
@@ -520,6 +538,10 @@ public class PilotLoginUI : MonoBehaviour
         _submitButton = CreateActionButton(boxObj.transform, "SubmitAuthBtn", "<b>GİRİŞ YAP</b>", new Vector2(0f, -379f), new Vector2(526f, 58f),
             new Color(0.24f, 0.86f, 0.96f, 1f), new Color(0.48f, 0.95f, 1f, 1f), new Color(0.03f, 0.07f, 0.12f, 1f), 21f, OnSubmitClicked);
         _submitBtnTMP = _submitButton.GetComponentInChildren<TextMeshProUGUI>();
+
+        // 8.5 Misafir (Guest) Giriş Butonu
+        _guestButton = CreateActionButton(boxObj.transform, "GuestLoginBtn", "<b>MİSAFİR OLARAK OYNA (GUEST)</b>", new Vector2(0f, -449f), new Vector2(526f, 46f),
+            new Color(0.11f, 0.15f, 0.21f, 0.98f), new Color(0.95f, 0.76f, 0.28f, 0.92f), new Color(1f, 0.90f, 0.56f, 1f), 17f, OnGuestLoginClicked);
 
         // 9. Alt İkincil Butonlar (İsteğe Bağlı Kapat ve Oturumu Kapat)
         _cancelButton = CreateActionButton(boxObj.transform, "CancelBtn", "« KAPAT", new Vector2(-135f, -453f), new Vector2(246f, 44f),
@@ -792,6 +814,25 @@ public class PilotLoginUI : MonoBehaviour
         OpenLoginModal(_onSaveCallback, isMandatoryFirstTime: true, isProfileSwitchMode: false);
     }
 
+    private void OnGuestLoginClicked()
+    {
+        if (_isBusy) return;
+        PilotAuthManager.EnsureInstance().LoginAsGuest((ok, msg) =>
+        {
+            if (!ok)
+            {
+                SetValidationError(msg);
+                return;
+            }
+
+            _isMandatory = false;
+            CloseModal();
+            PlayerProfileUI.Instance?.RefreshBadgeVisuals();
+            _onSaveCallback?.Invoke();
+            _onSaveCallback = null;
+        });
+    }
+
     private void OnSubmitClicked()
     {
         if (_isBusy) return;
@@ -853,6 +894,7 @@ public class PilotLoginUI : MonoBehaviour
     {
         _isBusy = busy;
         if (_submitButton != null) _submitButton.interactable = !busy;
+        if (_guestButton != null) _guestButton.interactable = !busy;
         if (_loginTabBtn != null) _loginTabBtn.interactable = !busy;
         if (_registerTabBtn != null) _registerTabBtn.interactable = !busy;
         if (_submitBtnTMP != null)
@@ -860,7 +902,7 @@ public class PilotLoginUI : MonoBehaviour
             if (busy)
                 _submitBtnTMP.text = "<b>DOĞRULANIYOR...</b>";
             else
-                _submitBtnTMP.text = _isRegisterMode ? "<b>HESAP OLUŞTUR VE GİRİŞ YAP</b>" : (_isProfileSwitchMode ? "<b>PROFİLE GEÇİŞ YAP</b>" : "<b>GİRİŞ YAP</b>");
+                _submitBtnTMP.text = _isRegisterMode ? "<b>HESAP OLUŞTUR VE GİRİŞ YAP</b>" : (_isProfileSwitchMode && !PilotAuthManager.IsGuestSession ? "<b>PROFİLE GEÇİŞ YAP</b>" : "<b>GİRİŞ YAP</b>");
         }
     }
 
