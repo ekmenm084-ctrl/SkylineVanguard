@@ -18,7 +18,7 @@ public class AudioManager : MonoBehaviour
     [Header("Ses Klipleri")]
     public AudioClip battleThemeClip;
     public AudioClip gunfireClip;
-    private AudioClip[] _tierGunClips;
+    private AudioClip[] _aircraftCustomGunClips;
     private AudioClip _missileFxClip;
     private Coroutine _missileLaunchCutCoroutine;
     private const float MISSILE_IMPACT_OFFSET_SEC = 1.72f;
@@ -157,12 +157,19 @@ public class AudioManager : MonoBehaviour
             gunfireClip = Resources.Load<AudioClip>("gunfire");
         }
 
-        if (_tierGunClips == null || _tierGunClips.Length < 3)
+        if (_aircraftCustomGunClips == null || _aircraftCustomGunClips.Length < 6)
         {
-            _tierGunClips = new AudioClip[3];
-            _tierGunClips[0] = Resources.Load<AudioClip>("gun_tier_1");
-            _tierGunClips[1] = Resources.Load<AudioClip>("gun_tier_2");
-            _tierGunClips[2] = Resources.Load<AudioClip>("gun_tier_3");
+            AudioClip t1 = Resources.Load<AudioClip>("gun_tier_1");
+            AudioClip t2 = Resources.Load<AudioClip>("gun_tier_2");
+            AudioClip t3 = Resources.Load<AudioClip>("gun_tier_3");
+
+            _aircraftCustomGunClips = new AudioClip[6];
+            _aircraftCustomGunClips[(int)HangarManager.AircraftType.F16Viper] = t1;
+            _aircraftCustomGunClips[(int)HangarManager.AircraftType.A10TankBuster] = Resources.Load<AudioClip>("gun_a10") ?? t1;
+            _aircraftCustomGunClips[(int)HangarManager.AircraftType.F22Raptor] = t2;
+            _aircraftCustomGunClips[(int)HangarManager.AircraftType.Su57Felon] = Resources.Load<AudioClip>("gun_su57") ?? t2;
+            _aircraftCustomGunClips[(int)HangarManager.AircraftType.F35Lightning] = t3;
+            _aircraftCustomGunClips[(int)HangarManager.AircraftType.KaanApex] = Resources.Load<AudioClip>("gun_kaan") ?? t3;
         }
 
         if (_missileFxClip == null)
@@ -214,10 +221,13 @@ public class AudioManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Uçak kademesine göre özel mermi atış sesini oynatır:
-    /// - Kademe 1-2 (F-16 Viper, A-10 Tank Buster)     -> gun_tier_1.mp3 (1. ses)
-    /// - Kademe 3-4 (F-22 Raptor, Su-57 Felon)         -> gun_tier_2.mp3 (2. ses)
-    /// - Kademe 5-6 (F-35 Lightning II, KAAN TF-X)     -> gun_tier_3.mp3 (3. ses)
+    /// Her uçağa özel mermi atış sesini oynatır:
+    /// - F-16 Viper        -> gun_tier_1.mp3 (1. ses)
+    /// - A-10 Tank Buster  -> gun_a10.wav    (1. sesten üretilmiş ağır 30mm tonu)
+    /// - F-22 Raptor       -> gun_tier_2.mp3 (2. ses)
+    /// - Su-57 Felon       -> gun_su57.wav   (2. sesten üretilmiş derin/tok ton)
+    /// - F-35 Lightning II -> gun_tier_3.mp3 (3. ses)
+    /// - KAAN TF-X         -> gun_kaan.wav   (3. sesten üretilmiş heybetli/güçlü ton)
     /// Klipler bulunamazsa prosedürel çok katmanlı balistik sesler yedek olarak çalar.
     /// </summary>
     public void PlayGunfireForAircraft(HangarManager.AircraftType type, bool isSalvo = false)
@@ -227,31 +237,13 @@ public class AudioManager : MonoBehaviour
         LoadClipsIfNull();
         if (_gunfireSource == null) return;
 
-        int tierIdx;
-        float pitchMin;
-        float pitchMax;
-        switch (type)
-        {
-            case HangarManager.AircraftType.F16Viper:
-                tierIdx = 0; pitchMin = 0.99f; pitchMax = 1.05f; break;
-            case HangarManager.AircraftType.A10TankBuster:
-                tierIdx = 0; pitchMin = 0.89f; pitchMax = 0.95f; break;
-            case HangarManager.AircraftType.F22Raptor:
-                tierIdx = 1; pitchMin = 0.99f; pitchMax = 1.05f; break;
-            case HangarManager.AircraftType.Su57Felon:
-                tierIdx = 1; pitchMin = 0.90f; pitchMax = 0.96f; break;
-            case HangarManager.AircraftType.F35Lightning:
-                tierIdx = 2; pitchMin = 0.99f; pitchMax = 1.05f; break;
-            case HangarManager.AircraftType.KaanApex:
-            default:
-                tierIdx = 2; pitchMin = 0.91f; pitchMax = 0.97f; break;
-        }
-
-        AudioClip clip = (_tierGunClips != null && tierIdx < _tierGunClips.Length) ? _tierGunClips[tierIdx] : null;
+        int idx = Mathf.Clamp((int)type, 0, 5);
+        AudioClip clip = (_aircraftCustomGunClips != null && idx < _aircraftCustomGunClips.Length)
+            ? _aircraftCustomGunClips[idx]
+            : null;
         if (clip == null)
         {
             EnsureAircraftGunClips();
-            int idx = Mathf.Clamp((int)type, 0, 5);
             if (_aircraftGunClips != null && _aircraftGunCursor != null)
             {
                 int varIdx = _aircraftGunCursor[idx];
@@ -262,8 +254,10 @@ public class AudioManager : MonoBehaviour
         }
         if (clip == null) return;
 
-        _gunfireSource.pitch = Random.Range(pitchMin, pitchMax);
-        float gain = type == HangarManager.AircraftType.A10TankBuster ? 0.94f : (isSalvo ? 0.88f : 0.84f);
+        _gunfireSource.pitch = Random.Range(0.97f, 1.03f);
+        float gain = (type == HangarManager.AircraftType.A10TankBuster || type == HangarManager.AircraftType.KaanApex)
+            ? 0.94f
+            : (isSalvo ? 0.88f : 0.84f);
         float vol = Mathf.Clamp01(sfxVolume * gain);
         _gunfireSource.PlayOneShot(clip, vol);
     }
